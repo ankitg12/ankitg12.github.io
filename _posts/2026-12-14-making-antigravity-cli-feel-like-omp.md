@@ -84,7 +84,7 @@ In an earlier post, [session-reminder-omp]({% post_url 2026-07-16-session-remind
 
 `agy` natively supports installing plugins directly from GitHub subdirectories, and resolves hook commands relative to the plugin root. The hooks, rules, and `reuse` skill are packaged into two plugins in [`ankitg12/agy-extensions`](https://github.com/ankitg12/agy-extensions):
 
-- [`plugins/context-discipline`](https://github.com/ankitg12/agy-extensions/tree/main/plugins/context-discipline) — `read-clamp`, `reuse-freeze`, `ctx-guard`, `ask-gate`, `statusline.py`, `rules/lean-reads.md`, `rules/interactive-choices.md`, and `skills/reuse/SKILL.md`.
+- [`plugins/context-discipline`](https://github.com/ankitg12/agy-extensions/tree/main/plugins/context-discipline) — `read-clamp`, `reuse-freeze`, `ctx-guard`, `ask-gate`, `continue-shortcut`, `magic-keywords`, `ttsr-tool-gate`, `io-preview` + `agy-watch`, `statusline.py`, `rules/lean-reads.md`, `rules/interactive-choices.md`, and skills `reuse`, `deep`, and `omfg`.
 - [`plugins/session-reminder`](https://github.com/ankitg12/agy-extensions/tree/main/plugins/session-reminder) — `session-reminder.py` and its `PostInvocation` hook.
 
 Validating both plugins before publishing:
@@ -117,21 +117,21 @@ One `agy` plugin limitation: `plugin.json` can bundle `hooks.json`, `rules/`, `s
 }
 ```
 
-## Why not auto-compact inside a hook (and other `agy` limits)
+## Auto-compaction and `agy` CLI limits
 
-- **No hook-triggered `/compact`:** `agy` CLI v1.5.30 has no user-configurable auto-compaction threshold (only the Python SDK exposes `CompactionConfig`), and neither hooks nor the local Conversations HTTP API can invoke `/compact` on a live CLI turn. The `125k` `PostInvocation` nudge plus the stacked status line is the closest mechanical guard available today.
-- **No inline diffs on `write_file(Overwrite=true)`:** Setting `"verbosity": "high"` expands tool output by default so you do not have to press `Ctrl+O` every session, but `agy` still collapses `write_file` overwrites to `Wrote N lines`. Inline `+`/`-` diffs only render for `edit_file`, so `rules/lean-reads.md` requires `edit_file` for all modifications to existing files.
+- **Native auto-compaction via `AGY_CLI_AUTO_COMPACT_OVERRIDE`:** Hooks and the local Conversations HTTP API still cannot invoke `/compact` mid-turn, but `agy` (v1.5.15+, with `/context`, `/model`, `ctx XX%`, and `statusLine` `used_percentage` aligned since v1.5.30) honors the `AGY_CLI_AUTO_COMPACT_OVERRIDE` environment variable. It accepts raw tokens (`125000`), `K`/`M` shorthand (`125K`, `0.2M`), or percentages (`25%`). Exporting it from a small shell wrapper that reads `context.auto_compact_override` from `~/.gemini/config/agy-guard.json` turns the `125k` budget from a nudge into real native auto-compaction while keeping `ctx-guard.py` as a safety net.
+- **Hidden `read_file` / `write_file` bodies in the TUI:** Even with `"verbosity": "high"` and `"showThinking": true`, `agy` collapses `read_file` to `Read N lines` and `write_file` overwrites to `Wrote N lines` (only `edit_file` renders inline `+`/`-` diffs, and hook `metadata.user_markdown` is not rendered in the CLI TUI). Because `PostToolUse` receives tool arguments plus `result` and `error` on stdin, `io-preview.py` (`matcher: ".*"`) streams full colorized reads, writes, edit diffs, command outputs, and arbitrary tool results in real time to `/tmp/agy-io-stream.log` for a companion `agy-watch` split pane.
 - **No `/tree` session branching:** Unlike OMP's `/tree`, `agy` has no interactive mid-session tree navigation. Conversations can be listed or resumed via `/resume`, and full transcripts live as JSONL under `~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`.
 
 ## Not checked
 
-- `agy` releases newer than v1.5.30 (whether `used_percentage` later switches to `context_window_size` or adds a native compaction threshold).
-- Running the hook scripts under Windows or macOS (only tested on Linux with Python 3).
+- `agy` releases newer than v1.5.31 (whether `AGY_CLI_AUTO_COMPACT_OVERRIDE` moves into `settings.json` or the CLI TUI begins rendering hook `metadata.user_markdown`).
+- Running the hook scripts under Windows (tested on Linux and macOS with Python 3).
 
 ## Source
 
 - [`ankitg12/agy-extensions`](https://github.com/ankitg12/agy-extensions) — public plugin monorepo (`context-discipline` and `session-reminder`)
-- [`plugins/context-discipline`](https://github.com/ankitg12/agy-extensions/tree/main/plugins/context-discipline) — read clamping, reuse freeze, `125k` context guard, multi-select `ask-gate`, rules, and `reuse` skill
+- [`plugins/context-discipline`](https://github.com/ankitg12/agy-extensions/tree/main/plugins/context-discipline) — read clamping, reuse freeze, `125k` context guard, multi-select `ask-gate`, `.` continue shortcut, `orchestrate`/`ultrathink` magic keywords, shared TTSR tool gate, live `io-preview` / `agy-watch` stream, rules, and `reuse`/`deep`/`omfg` skills
 - [`plugins/session-reminder`](https://github.com/ankitg12/agy-extensions/tree/main/plugins/session-reminder) — periodic wall-clock `PostInvocation` reminder
 - [Antigravity documentation](https://antigravity.google/docs/home)
 - [Oh My Pi (OMP)](https://github.com/can1357/oh-my-pi) and [`ankitg12/omp-extensions`](https://github.com/ankitg12/omp-extensions)
