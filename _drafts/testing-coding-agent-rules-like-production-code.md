@@ -43,7 +43,7 @@ Running `test-rules.py` in `pre-commit` takes under half a second and verifies e
 test-rules: OK (33 rules compiled via bun, 33 regression cases passed)
 ```
 
-Whenever a rule shows up over threshold in a weekly audit, the edit is never just a regex tweak: the false-positive snippet that caused the noise goes into `should_not_match` first, so the fix stays fixed.
+Whenever a rule shows up over threshold in a weekly audit, the edit is never just a regex tweak: the false-positive snippet that caused the noise goes into `no_match` first, so the fix stays fixed. Because OMP records the exact triggering slice inside `details.matched` on every `ttsr-injection` event, `day-introspect --audit-rules --suggest-tests` pulls live snippets straight out of the JSONL logs and prints ready-to-paste `rule-tests.yml` YAML stubs.
 
 ## 2. One Shared Loader, Zero Drift Between Gate and Telemetry
 
@@ -79,4 +79,9 @@ One nuance worth remembering when reading rolling-window banners: right after ti
 
 ## Advisory Beats Blocking
 
-Every blocking hook carries a hidden tax: a dropped tool call, a second model turn, and extra prompt tokens to re-emit the exact same patch. Keep hard blocks only for genuinely irreversible or print-breaking invariants, make structural helpers like repo maps strictly advisory (`additionalContext`), and classify every block into your telemetry so nothing fails silently.
+Every blocking hook carries a hidden tax: a dropped tool call, a second model turn, and extra prompt tokens to re-emit the exact same patch. I converted my remaining blocking extensions to purely advisory `tool_result` hooks (`additionalContext`), added a pre-commit gate forbidding `block: true` in `agent/extensions/`, and put the same advisory pattern to work on the top two tool errors in telemetry:
+
+- **`todo-fuzzy-hint.ts`**: caches the verbatim task strings rendered by `todo` and suggests the closest match on missing-task errors (30 failed calls across 13 sessions in 7d).
+- **`edit-raw-hint.ts`**: on an `edit` hunk mismatch (63 failed calls in 7d), locates the closest lines on disk and injects the verbatim line-numbered window so the retry succeeds in one turn.
+
+Classify every block and mismatch into telemetry, keep helpers advisory, and let mechanical gates in pre-commit hold the line.
