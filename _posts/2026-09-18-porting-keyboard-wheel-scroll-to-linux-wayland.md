@@ -183,6 +183,8 @@ Moving from Windows to Linux often feels like trading convenience for control. A
 
 Once wired correctly, the result is cleaner: no user-space hooks polling your keystrokes, no fragile window title matching, and native hardware-level scrolling across every Wayland and XWayland surface.
 
+**Update (2026-12-16):** After repeated USB dock hotplug failures in `input-remapper` 2.0.1, I replaced this stack with a 12-line rootless Kanata config — see [Replacing input-remapper with Rootless Kanata (and the ydotool Grab Bug)]({% post_url 2026-12-16-replacing-input-remapper-with-rootless-kanata %}).
+
 ## Source
 
 - [AutoHotkey Source Repository](https://github.com/AutoHotkey/AutoHotkey)
