@@ -154,6 +154,40 @@ Dec 16 10:23:19 workstation kanata[3160729]: 10:23:19.1980 [INFO] device [/dev/i
 
 `voxtype-hotplug-watch` automatically restarted `voxtype.service` on the new Kanata virtual keyboard, and dictation came back clean on the first try.
 
+## Update (2026-12-17): rootless `udev` hotplug race after resume
+
+The next morning after docking from suspend, the volume knob stopped scrolling again while `kanata-wheel-scroll.service` stayed `active`. Comparing Kanata's journal against `stat` on the keyboard's `event*` nodes showed the exact race to the millisecond:
+
+```bash
+$ journalctl --user -u kanata-wheel-scroll.service --since "2026-12-17 07:35:00" --no-pager -n 5
+Dec 17 07:35:45 workstation kanata[439399]: 07:35:45.1213 [INFO] watch found file changes, looking for new devices
+Dec 17 07:35:45 workstation kanata[439399]: 07:35:45.1213 [INFO] sleeping for a moment to let devices become ready
+Dec 17 07:35:45 workstation kanata[439399]: 07:35:45.3214 [INFO] looking for devices in /dev/input
+Dec 17 07:35:45 workstation kanata[439399]: 07:35:45.6872 [INFO] watch found file changes, looking for new devices
+Dec 17 07:35:45 workstation kanata[439399]: 07:35:45.8873 [INFO] looking for devices in /dev/input
+
+$ stat -c '%n mode=%a owner=%U:%G birth=%w change=%z' /dev/input/event20 /dev/input/event22
+/dev/input/event20 mode=660 owner=root:input birth=2026-12-17 07:35:45.120387388 +0530 change=2026-12-17 07:35:46.376407578 +0530
+/dev/input/event22 mode=660 owner=root:input birth=2026-12-17 07:35:45.220388995 +0530 change=2026-12-17 07:35:46.287406148 +0530
+```
+
+The kernel created `event20` and `event22` as `root:root 0600` at `07:35:45.120`, and `udev` took 1.16 seconds to apply `root:input 0660` (`change=07:35:46.376`). Because rootless Kanata watches `/dev/input` with `IN_CREATE` and sleeps only its default 200 ms (`--wait-device-ms 200`), both scans ran before `udev` finished, hit `EACCES`, and never retried because `chmod`/`chown` emits `IN_ATTRIB`, not `IN_CREATE`. This is tracked upstream as [jtroo/kanata#2255](https://github.com/jtroo/kanata/issues/2255).
+
+The fix needed no external watchdog:
+
+1. Added `--no-wait --wait-device-ms 2500` to `kanata-wheel-scroll.service` so Kanata waits past the 1.16 s `udev` settle window.
+2. Upgraded Kanata from `v1.12.0` to `main` (`1.13.0-prerelease-2`), which includes [PR #2267](https://github.com/jtroo/kanata/pull/2267) — moving device rediscovery onto a dedicated `kanata-devscan` thread so the 2.5 s hotplug wait never stalls typing on other keyboards.
+3. Added an `Alt`+knob layer (`(multi lalt (layer-while-held alt-knob))`) to `wheel-scroll.kbd` so the bare knob scrolls while `Alt`+knob restores real system volume.
+
+```bash
+$ ps -L -p "$(systemctl --user show -p MainPID --value kanata-wheel-scroll.service)" -o pid,tid,comm
+    PID     TID COMMAND
+1266557 1266557 kanata
+1266557 1266559 kanata
+1266557 1266560 kanata
+1266557 1266589 kanata-devscan
+```
+
 ## Why not keep input-remapper or use keyd?
 
 - **Why not `input-remapper`:** Even after adding `EVIOCGRAB` verification and an `inotifywait` watcher, keeping three moving parts alive to work around a 15-second autoload cooldown and zombie injectors is accidental complexity.
@@ -177,3 +211,5 @@ Dec 16 10:23:19 workstation kanata[3160729]: 10:23:19.1980 [INFO] device [/dev/i
 - [Voxtype](https://github.com/peteonrails/voxtype)
 - [triggerhappy](https://github.com/wertarbyte/triggerhappy)
 - [Linux Kernel uinput Documentation](https://docs.kernel.org/input/uinput.html)
+- [jtroo/kanata#2255 — Linux hotplug misses a device when udev grants group access after the rediscovery scan](https://github.com/jtroo/kanata/issues/2255)
+- [jtroo/kanata#2267 — fix(linux): rediscover devices off the key-reading loop](https://github.com/jtroo/kanata/pull/2267)
