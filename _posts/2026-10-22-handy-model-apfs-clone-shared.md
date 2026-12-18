@@ -95,3 +95,47 @@ The tar I built first cost a full copy; the clone costs nothing measurable.
 ## The pattern
 
 Any multi-account Mac sharing large immutable-ish blobs — models, SDKs, asset packs — gets the same treatment: put one clone in `/Users/Shared`, seed per-account with `cp -cR`, never copy or archive. Downloads happen once, disk pays once, accounts stay independent.
+
+## Update 2026-12-18: seeding the cache is not enough
+
+The second account came back with "no model available". Two traps hid behind that one symptom.
+
+**Trap 1: an unconfigured account has no model selected.** The weights were in the cache, but the settings file still carried an empty selection, and the log said so:
+
+```
+$ grep "Model not found" ~/Library/Logs/com.pais.handy/handy.log
+[ERROR] Failed to load model: Model not found:
+[WARN] Not starting recording: no model can transcribe it (Model not found: )
+```
+
+Seeding the cache and selecting the model are separate steps. The fix touches only that one field (backing the settings file up first); every other per-account setting — hotkeys included — stays as the account owner left it:
+
+```
+$ jq -r '.settings.selected_model' settings_store.json
+
+$ jq '.settings.selected_model = "handy-computer/parakeet-unified-en-0.6b-gguf/parakeet-unified-en-0.6b-Q8_0.gguf"' settings_store.json
+```
+
+**Trap 2: `sudo -u otheruser` keeps the caller's `$HOME`.** A seed script that builds paths from `$HOME` then writes into the *admin's* home — or fails with permission denied when it tries. Derive the target home from the account database instead:
+
+```
+$ dscl . -read "/Users/$(id -un)" NFSHomeDirectory
+NFSHomeDirectory: /Users/seconduser
+```
+
+Two smaller traps fell out of the same session. A running copy of the app races any cache surgery (a half-downloaded sparse `.part` file reports full size with almost nothing allocated), so stop only that account's app first — and filter by uid, because a bare process-name match also "finds" *other* accounts' running copies:
+
+```
+$ pgrep -u "$(id -u seconduser)" -x handy
+```
+
+And the canonical form graduated from clone-per-account to a plain symlink per account pointing at the one shared copy — same zero-extra-disk property, no per-account divergence to reconcile later. `du` on the symlink reports 0B; the shared blob resolves once, for everyone:
+
+```
+$ ls -l ~/.cache/huggingface/hub/models--handy-computer--parakeet-unified-en-0.6b-gguf
+models--handy-computer--parakeet-unified-en-0.6b-gguf -> /Users/Shared/handy/hub/models--handy-computer--parakeet-unified-en-0.6b-gguf
+```
+
+## Not checked
+
+- The second account's first live dictation after the fix (needs that login session; the cache resolve, settings, and log lines above are verified, the microphone-side load is that account owner's next hotkey press).
